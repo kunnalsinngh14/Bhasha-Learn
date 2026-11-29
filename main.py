@@ -1,9 +1,9 @@
-import os
+﻿import os
 import uuid
 import logging
 import markdown
 from dotenv import load_dotenv
-from flask import Flask, request, render_template, session
+from flask import Flask, request, render_template, session, jsonify, Response
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileAllowed
 from wtforms import FileField, SelectField, SubmitField
@@ -38,6 +38,7 @@ _llm = None
 _cached_llm_config = None
 _embeddings = None
 _retriever_store = {}
+_notes_store: dict[str, str] = {}   # session_id -> raw Markdown notes
 
 
 def get_llm():
@@ -124,6 +125,18 @@ def _set_retriever(retriever):
     sid = session.get("session_id")
     if sid:
         _retriever_store[sid] = retriever
+
+
+def _get_notes() -> str | None:
+    "Return the stored raw Markdown notes for the current session, or None."
+    return _notes_store.get(session.get("session_id"))
+
+
+def _set_notes(raw_md: str):
+    "Persist the raw Markdown notes for the current session."
+    sid = session.get("session_id")
+    if sid:
+        _notes_store[sid] = raw_md
 
 
 # ── DOCUMENT LOADER (PDF, PPT, DOCX, TXT, MD) ──────────────────────────────────
@@ -430,6 +443,7 @@ def home_page():
                 "context": context,
             })
             response = get_llm().invoke(prompt)
+            _set_notes(response.content)  # store raw Markdown for export
             result_html = markdown.markdown(response.content, extensions=["tables", "fenced_code"])
         except Exception as exc:
             logger.exception("Error during study generation: %s", exc)
@@ -443,6 +457,8 @@ def home_page():
             target_language=language_details["name"],
             chat_greeting=language_details["chat_greeting"],
             filename=filename,
+            has_notes=True,
+            export_lang=target_language,
         )
 
     return render_template("index.html", form=form)
@@ -482,6 +498,23 @@ def chat_api():
 
 
 # ── ENTRY POINT ───────────────────────────────────────────────────────────────
+
+@app.route("/export/notes.md")
+def export_notes_md():
+    """Download the generated study notes as a Markdown file."""
+    raw_md = _get_notes()
+    if raw_md is None:
+        return jsonify({"error": "No notes found. Please upload a document first."}), 404
+
+    lang = session.get("target_language", "en")
+    resp = Response(
+        raw_md,
+        mimetype="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="notes_{lang}.md"',
+        },
+    )
+    return resp
 if __name__ == "__main__":
     debug_mode = os.environ.get("FLASK_DEBUG", "0") == "1"
     app.run(debug=debug_mode)
