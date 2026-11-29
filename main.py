@@ -1,5 +1,7 @@
-﻿import os
+import os
+import re
 import uuid
+from html.parser import HTMLParser
 import logging
 import markdown
 from dotenv import load_dotenv
@@ -17,6 +19,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.decomposition import TruncatedSVD
 from langchain_core.embeddings import Embeddings
 from langchain.chat_models import init_chat_model
+from langchain_mistralai import ChatMistralAI
+from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -35,30 +39,102 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 os.makedirs("uploads", exist_ok=True)
 
 # ── MODEL & RETRIEVER CONFIGURATION ──────────────────────────────────────────
-_llm = None
-_cached_llm_config = None
+_ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+_mistral_llm = None
+_cached_mistral_config = None
+_groq_llm = None
+_cached_groq_config = None
+_gemini_llm = None
+_cached_gemini_config = None
+_exhausted_providers: set[str] = set()
 _embeddings = None
 _retriever_store = {}
 _notes_store: dict[str, str] = {}   # session_id -> raw Markdown notes
 
 
-def get_llm():
-    """Dynamically initialize or reload the Gemini LLM with current credentials."""
-    global _llm, _cached_llm_config
-    load_dotenv(override=True)
+def _reload_env():
+    """Reload local .env overrides when present."""
+    load_dotenv(dotenv_path=_ENV_PATH, override=True)
 
+
+def _get_mistral_llm():
+    """Dynamically initialize or reload the 1st-tier Mistral LLM, or None if MISTRAL_API_KEY is unset."""
+    global _mistral_llm, _cached_mistral_config
+    api_key = os.environ.get("MISTRAL_API_KEY", "").strip().strip('"').strip("'")
+    if not api_key:
+        return None
+
+    model_name = os.environ.get("MISTRAL_MODEL", "mistral-small-latest").strip()
+    current_config = (api_key, model_name)
+
+    if _mistral_llm is None or _cached_mistral_config != current_config:
+        _mistral_llm = ChatMistralAI(model=model_name, api_key=api_key, max_retries=1)
+        _cached_mistral_config = current_config
+    return _mistral_llm
+
+
+def _get_groq_llm():
+    """Dynamically initialize or reload the 2nd-tier Groq LLM, or None if GROQ_API_KEY is unset."""
+    global _groq_llm, _cached_groq_config
+    api_key = os.environ.get("GROQ_API_KEY", "").strip().strip('"').strip("'")
+    if not api_key:
+        return None
+
+    model_name = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    current_config = (api_key, model_name)
+
+    if _groq_llm is None or _cached_groq_config != current_config:
+        _groq_llm = ChatGroq(model=model_name, api_key=api_key, max_retries=2)
+        _cached_groq_config = current_config
+    return _groq_llm
+
+
+def _get_gemini_llm():
+    """Dynamically initialize or reload the 3rd-tier fallback Gemini LLM."""
+    global _gemini_llm, _cached_gemini_config
     raw_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
     api_key = raw_key.strip().strip('"').strip("'")
     if not api_key:
-        raise ValueError("GEMINI_API_KEY is missing. Please set your Gemini API key in the .env file.")
+        raise ValueError("API key is missing. Please set MISTRAL_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in the .env file.")
 
     model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
     current_config = (api_key, model_name)
 
-    if _llm is None or _cached_llm_config != current_config:
-        _llm = init_chat_model(model_name, model_provider="google_genai", api_key=api_key)
-        _cached_llm_config = current_config
-    return _llm
+    if _gemini_llm is None or _cached_gemini_config != current_config:
+        _gemini_llm = init_chat_model(model_name, model_provider="google_genai", api_key=api_key)
+        _cached_gemini_config = current_config
+    return _gemini_llm
+
+
+class _FallbackLLM:
+    """Ranked LLM router: 1st Mistral -> 2nd Groq -> 3rd Gemini with sticky fallback on provider failures."""
+
+    def invoke(self, prompt):
+        _reload_env()
+
+        ranked_providers = (
+            ("mistral", "MISTRAL_API_KEY", _get_mistral_llm),
+            ("groq", "GROQ_API_KEY", _get_groq_llm),
+        )
+
+        for provider_name, env_key, builder in ranked_providers:
+            if provider_name in _exhausted_providers:
+                continue
+            try:
+                client = builder()
+                if client is not None:
+                    return client.invoke(prompt)
+                logger.warning("%s is missing; falling back to next LLM provider.", env_key)
+            except Exception as exc:
+                _exhausted_providers.add(provider_name)
+                logger.warning("%s API failed (%s); switching sticky fallback to next LLM provider.", provider_name.capitalize(), exc)
+
+        return _get_gemini_llm().invoke(prompt)
+
+
+def get_llm():
+    """Return the active ranked LLM router (Mistral -> Groq -> Gemini)."""
+    return _FallbackLLM()
 
 class RobustLocalEmbeddings(Embeddings):
     """
@@ -207,6 +283,9 @@ def load_document(file_path: str) -> list[Document]:
 SUPPORTED_LANGUAGES = {
     "en": {
         "name": "English",
+        "speech_locale": "en-IN",
+        "voice_supported": True,
+        "voice_unavailable_message": "",
         "not_found": "I could not find the answer in the document.",
         "chat_greeting": "Hi! I've generated your chapter study notes and practice questions above. Feel free to ask any follow-up questions about the document here!",
         "error_no_pdf": "Please upload your study material first before asking questions.",
@@ -215,6 +294,9 @@ SUPPORTED_LANGUAGES = {
     },
     "hi": {
         "name": "Hindi",
+        "speech_locale": "hi-IN",
+        "voice_supported": True,
+        "voice_unavailable_message": "",
         "not_found": "मुझे दस्तावेज़ में इसका उत्तर नहीं मिला।",
         "chat_greeting": "नमस्ते! मैंने ऊपर आपके अध्याय के अध्ययन नोट्स और अभ्यास प्रश्न तैयार कर दिए हैं। आप यहाँ दस्तावेज़ से संबंधित कोई भी प्रश्न पूछ सकते हैं!",
         "error_no_pdf": "कृपया पहले अपनी अध्ययन सामग्री अपलोड करें।",
@@ -223,6 +305,9 @@ SUPPORTED_LANGUAGES = {
     },
     "sa": {
         "name": "Sanskrit",
+        "speech_locale": None,
+        "voice_supported": False,
+        "voice_unavailable_message": "Voice input and spoken output are not yet available in Sanskrit. Text chat remains fully available.",
         "not_found": "अस्मिन् दस्तावेजे उत्तरं न प्राप्तम्।",
         "chat_greeting": "नमस्ते! उपरि भवतः पाठस्य टिप्पणी (notes) अभ्यासप्रश्नाः च सज्जीकृताः। अत्र भवान् दस्तावेजाधारितं किमपि प्रश्नं प्रष्टुं शक्नोति।",
         "error_no_pdf": "कृपया प्रथमं अध्ययनसामग्रीं अपलोड करोतु।",
@@ -231,6 +316,9 @@ SUPPORTED_LANGUAGES = {
     },
     "de": {
         "name": "German",
+        "speech_locale": "de-DE",
+        "voice_supported": True,
+        "voice_unavailable_message": "",
         "not_found": "Ich konnte die Antwort im Dokument nicht finden.",
         "chat_greeting": "Hallo! Ich habe oben Ihre Zusammenfassung und Übungsfragen erstellt. Sie können mir hier gerne weitere Fragen zum Dokument stellen!",
         "error_no_pdf": "Bitte laden Sie zuerst Ihre Studienunterlagen hoch.",
@@ -239,6 +327,9 @@ SUPPORTED_LANGUAGES = {
     },
     "ru": {
         "name": "Russian",
+        "speech_locale": "ru-RU",
+        "voice_supported": True,
+        "voice_unavailable_message": "",
         "not_found": "Я не смог найти ответ в документе.",
         "chat_greeting": "Здравствуйте! Выше подготовлены краткие учебные заметки и практические вопросы. Задайте любой вопрос по документу здесь!",
         "error_no_pdf": "Пожалуйста, сначала загрузите учебные материалы.",
@@ -373,16 +464,158 @@ def _format_user_error(exc: Exception, default_message: str) -> str:
     err_str = str(exc)
     err_lower = err_str.lower()
 
-    if "gemini_api_key is missing" in err_lower or "api_key is missing" in err_lower:
-        return "Gemini API key is missing. Please add your GEMINI_API_KEY to the .env file in the BhashaLearn folder."
-    if "api_key_invalid" in err_lower or "invalid api key" in err_lower or "unauthorized" in err_lower or "permission_denied" in err_lower:
-        return "Gemini API authentication failed (Invalid API Key). Please verify your GEMINI_API_KEY in the .env file."
+    if "api key is missing" in err_lower or "api_key is missing" in err_lower or "gemini_api_key is missing" in err_lower:
+        return "No valid LLM API key is configured. Please set MISTRAL_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in the .env file."
+    if "api_key_invalid" in err_lower or "invalid api key" in err_lower or "unauthorized" in err_lower or "permission_denied" in err_lower or "401" in err_str:
+        return "LLM API authentication failed (Invalid API Key). Please verify your MISTRAL_API_KEY, GROQ_API_KEY, and GEMINI_API_KEY in the .env file."
     if "429" in err_str or "rate limit" in err_lower or "resource_exhausted" in err_lower or "quota" in err_lower:
-        return "Gemini API rate limit or quota exceeded. Please check your quota at https://aistudio.google.com/."
+        return "Mistral, Groq, and fallback Gemini API rate limits or quotas were exceeded. Please check your API quotas and try again later."
     if "not found" in err_lower and "model" in err_lower:
-        return f"Gemini model not found: {err_str}. You can specify GEMINI_MODEL in your .env file."
+        return f"Configured LLM model not found: {err_str}. You can specify MISTRAL_MODEL, GROQ_MODEL, or GEMINI_MODEL in your .env file."
 
     return default_message
+
+
+_SOURCE_HEADER_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:[\[\(]\s*)?(?:(?:sources?|citations?|references?|स्रोत|संदर्भ|quellen?|referenzen?|источники?|ссылки?)\s*:|(?:sources|citations|references|स्रोत|संदर्भ|quellen|referenzen|источники|ссылки))\s*$",
+    re.IGNORECASE,
+)
+_SOURCE_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:[\[\(]\s*)?(?:sources?|citations?|references?|स्रोत|संदर्भ|quellen?|referenzen?|источники?|ссылки?)\s*:\s*.*$",
+    re.IGNORECASE,
+)
+
+
+class _PlainTextHTMLParser(HTMLParser):
+    """Extract clean spoken plain text from rendered HTML without tags or Markdown artifacts."""
+
+    _BLOCK_TAGS = frozenset({
+        "p", "div", "h1", "h2", "h3", "h4", "h5", "h6",
+        "li", "tr", "blockquote", "pre", "hr", "br",
+    })
+    _LIST_TAGS = frozenset({"ul", "ol"})
+    _CELL_TAGS = frozenset({"td", "th"})
+    _IGNORED_TAGS = frozenset({"script", "style"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._ignore_depth = 0
+        self._list_depth = 0
+        self._pre_depth = 0
+        self._in_row = False
+        self._in_cell = False
+        self._in_row_first_cell = True
+
+    def handle_starttag(self, tag, attrs):
+        tag_lower = tag.lower()
+        if tag_lower in self._IGNORED_TAGS:
+            self._ignore_depth += 1
+            return
+        if self._ignore_depth > 0:
+            return
+        if tag_lower in self._LIST_TAGS:
+            self._list_depth += 1
+        elif tag_lower == "pre":
+            self._pre_depth += 1
+        elif tag_lower == "tr":
+            self._in_row = True
+            self._in_row_first_cell = True
+        elif tag_lower in self._CELL_TAGS:
+            self._in_cell = True
+            if not self._in_row_first_cell:
+                self._parts.append(", ")
+            self._in_row_first_cell = False
+        elif tag_lower == "br":
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag):
+        tag_lower = tag.lower()
+        if tag_lower in self._IGNORED_TAGS:
+            if self._ignore_depth > 0:
+                self._ignore_depth -= 1
+            return
+        if self._ignore_depth > 0:
+            return
+        if tag_lower in self._LIST_TAGS:
+            if self._list_depth > 0:
+                self._list_depth -= 1
+            if self._list_depth == 0:
+                self._parts.append("\n")
+        elif tag_lower == "pre":
+            if self._pre_depth > 0:
+                self._pre_depth -= 1
+            self._parts.append("\n")
+        elif tag_lower in self._CELL_TAGS:
+            self._in_cell = False
+        elif tag_lower == "tr":
+            self._in_row = False
+            self._parts.append("\n")
+        elif tag_lower in self._BLOCK_TAGS:
+            if tag_lower == "p" and self._list_depth > 0:
+                return
+            self._parts.append("\n")
+
+    def handle_data(self, data):
+        if self._ignore_depth != 0 or not data:
+            return
+        if self._in_row and not self._in_cell and not data.strip():
+            return
+        if self._pre_depth == 0 and not data.strip() and "\n" in data:
+            return
+        self._parts.append(data)
+
+    def get_lines(self) -> list[str]:
+        raw = "".join(self._parts)
+        return [re.sub(r"[ \t]+", " ", line).strip() for line in raw.splitlines()]
+
+
+def _coerce_message_text(content) -> str:
+    """Normalize LLM response content into a plain Markdown string."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and "text" in item:
+                parts.append(str(item["text"]))
+        return "\n".join(parts)
+    return str(content or "")
+
+
+def _strip_source_lines(lines: list[str]) -> str:
+    """Remove source/citation lines and blocks so voice output excludes citations by default."""
+    kept: list[str] = []
+    in_sources_block = False
+    for line in lines:
+        if not line:
+            in_sources_block = False
+            continue
+        if _SOURCE_HEADER_RE.match(line):
+            in_sources_block = True
+            continue
+        if in_sources_block or _SOURCE_LINE_RE.match(line):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def _html_to_plain_text(rendered_html: str) -> str:
+    """Convert rendered HTML into clean plain text suitable for speech synthesis."""
+    parser = _PlainTextHTMLParser()
+    parser.feed(rendered_html)
+    parser.close()
+    return _strip_source_lines(parser.get_lines())
+
+
+def _render_chat_response(raw_content) -> tuple[str, str]:
+    """Return (rendered_html, clean_plain_text) for a chat answer."""
+    raw_markdown = _coerce_message_text(raw_content)
+    rendered_html = markdown.markdown(raw_markdown, extensions=["tables", "fenced_code"])
+    plain_text = _html_to_plain_text(rendered_html)
+    return rendered_html, plain_text
 
 
 # ── ROUTES ────────────────────────────────────────────────────────────────────
@@ -444,8 +677,9 @@ def home_page():
                 "context": context,
             })
             response = get_llm().invoke(prompt)
-            _set_notes(response.content)  # store raw Markdown for export
-            result_html = markdown.markdown(response.content, extensions=["tables", "fenced_code"])
+            notes_md = _coerce_message_text(response.content)
+            _set_notes(notes_md)  # store raw Markdown for export
+            result_html = markdown.markdown(notes_md, extensions=["tables", "fenced_code"])
         except Exception as exc:
             logger.exception("Error during study generation: %s", exc)
             return render_template("error.html", message=_format_user_error(exc, language_details["error_generation"]))
@@ -456,6 +690,10 @@ def home_page():
             "result.html",
             summary=result_html,
             target_language=language_details["name"],
+            target_language_code=target_language,
+            speech_locale=language_details["speech_locale"],
+            voice_supported=language_details["voice_supported"],
+            voice_unavailable_message=language_details.get("voice_unavailable_message", ""),
             chat_greeting=language_details["chat_greeting"],
             filename=filename,
             has_notes=True,
@@ -469,17 +707,20 @@ def home_page():
 def chat_api():
     query = request.form.get("query", "").strip()
     if not query:
-        return "Please provide a query.", 400
+        msg = "Please provide a query."
+        return jsonify({"error": msg, "html": msg, "plain_text": msg}), 400
 
     target_language = session.get("target_language")
     if not target_language or target_language not in SUPPORTED_LANGUAGES:
-        return "Please upload study material and select an output language first.", 400
+        msg = "Please upload study material and select an output language first."
+        return jsonify({"error": msg, "html": msg, "plain_text": msg}), 400
 
     language_details = SUPPORTED_LANGUAGES[target_language]
 
     retriever = _get_retriever()
     if retriever is None:
-        return language_details["error_no_pdf"], 400
+        msg = language_details["error_no_pdf"]
+        return jsonify({"error": msg, "html": msg, "plain_text": msg}), 400
 
     try:
         docs = retriever.invoke(query)
@@ -491,11 +732,16 @@ def chat_api():
             "question": query,
         })
         response = get_llm().invoke(prompt)
-        return markdown.markdown(response.content, extensions=["tables", "fenced_code"])
+        rendered_html, plain_text = _render_chat_response(response.content)
+        return jsonify({
+            "html": rendered_html,
+            "plain_text": plain_text,
+        })
 
     except Exception as exc:
         logger.exception("Error during chat retrieval: %s", exc)
-        return _format_user_error(exc, language_details["error_retrieval"]), 500
+        msg = _format_user_error(exc, language_details["error_retrieval"])
+        return jsonify({"error": msg, "html": msg, "plain_text": msg}), 500
 
 
 # ── ENTRY POINT ───────────────────────────────────────────────────────────────

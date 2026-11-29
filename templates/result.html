@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" class="h-full">
 <head>
     <meta charset="UTF-8">
@@ -263,10 +263,10 @@
 
         <!-- RIGHT COLUMN: GROUNDED RAG CHAT CONSOLE (STICKY DOCK) -->
         <aside class="lg:col-span-5 sticky top-24 space-y-4">
-            <div class="bg-white border border-slate-300 rounded-xl shadow-sm overflow-hidden flex flex-col h-[calc(100vh-8.5rem)]">
+            <div class="bg-white border border-slate-300 rounded-xl shadow-sm flex flex-col h-[calc(100vh-8.5rem)]">
                 
                 <!-- Chat Console Header (Navy + Pulse) -->
-                <div class="px-5 py-4 border-b border-slate-800 bg-[#0f172a] text-white flex items-center justify-between">
+                <div class="px-5 py-4 border-b border-slate-800 bg-[#0f172a] text-white flex items-center justify-between rounded-t-xl">
                     <div>
                         <div class="flex items-center gap-2">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -284,31 +284,80 @@
                 </div>
 
                 <!-- Chat Messages Stream -->
-                <div id="chat-history" class="flex-1 p-5 overflow-y-auto space-y-4 custom-scroll text-sm bg-slate-50/50">
+                <div id="chat-history" class="flex-1 min-h-0 p-5 overflow-y-auto space-y-4 custom-scroll text-sm bg-slate-50/50">
                     <!-- Initial AI Greeting Message -->
                     <div class="flex items-start space-x-2.5">
                         <div class="w-7 h-7 rounded-lg bg-[#0f172a] text-amber-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                             AI
                         </div>
                         <div class="flex-1 bg-white border border-slate-200 rounded-lg p-3.5 text-xs leading-relaxed text-slate-800 shadow-2xs">
-                            {{ chat_greeting or "Chapter study notes and 10 practice questions have been prepared above. Enter any follow-up question here to search the document context." }}
+                            <div class="flex items-center justify-between text-[10px] font-mono border-b border-slate-100 pb-1.5 mb-2 gap-2">
+                                <span class="text-emerald-700 font-semibold inline-flex items-center gap-1">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    Session Ready
+                                </span>
+                                <button type="button"
+                                    class="listen-btn inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[10px] font-mono font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-slate-50"
+                                    data-speech-text="{{ chat_greeting or 'Chapter study notes and 10 practice questions have been prepared above. Enter any follow-up question here to search the document context.' }}"
+                                    {% if not (voice_supported | default(true)) %}disabled aria-disabled="true" title="{{ voice_unavailable_message or 'Voice output is not yet available in Sanskrit.' }}"{% else %}aria-pressed="false" title="Listen in {{ target_language or 'English' }}"{% endif %}>
+                                    <svg class="w-3 h-3 listen-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z"/></svg>
+                                    <span class="listen-label">Listen</span>
+                                </button>
+                            </div>
+                            <div>{{ chat_greeting or "Chapter study notes and 10 practice questions have been prepared above. Enter any follow-up question here to search the document context." }}</div>
                         </div>
                     </div>
                 </div>
 
                 <!-- Query Input Form -->
-                <div class="p-4 border-t border-slate-200 bg-white">
+                <div class="p-4 border-t border-slate-200 bg-white rounded-b-xl">
                     <form id="chat-form" class="space-y-2">
-                        <div class="relative">
+                        <div class="flex items-center gap-1.5">
                             <input type="text" id="query-input" placeholder="Query document context (e.g. explain formula, clarify rule)..." autocomplete="off" required
-                                class="w-full h-11 pl-3 pr-24 rounded-lg bg-white border border-slate-300 text-slate-900 placeholder-slate-400 text-xs focus:border-[#1d4ed8] focus:ring-1 focus:ring-[#1d4ed8] transition-colors">
-                            <button type="submit" class="absolute right-1.5 top-1.5 h-8 px-4 rounded-lg bg-[#c2410c] hover:bg-[#9a3412] text-white text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs">
+                                class="flex-1 min-w-0 h-10 px-3 rounded-lg bg-white border border-slate-300 text-slate-900 placeholder-slate-400 text-xs focus:border-[#1d4ed8] focus:ring-1 focus:ring-[#1d4ed8] transition-colors">
+
+                            <!-- Voice Input Mic + Privacy Tooltip -->
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" id="mic-btn"
+                                    {% if not (voice_supported | default(true)) %}disabled aria-disabled="true" title="{{ voice_unavailable_message or 'Voice input is not yet available in Sanskrit.' }}"{% else %}aria-pressed="false" title="Ask by voice ({{ speech_locale or 'en-IN' }})"{% endif %}
+                                    aria-label="Voice input microphone"
+                                    class="h-10 w-10 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-slate-50">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/>
+                                    </svg>
+                                </button>
+                                <div id="voice-privacy-container" class="relative group">
+                                    <button type="button" id="voice-privacy-info"
+                                        aria-label="Speech recognition privacy disclosure"
+                                        aria-describedby="voice-privacy-tooltip"
+                                        aria-expanded="false"
+                                        class="w-6 h-6 rounded-full text-slate-400 hover:text-slate-700 focus:text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 flex items-center justify-center transition-colors">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <circle cx="12" cy="12" r="10"/>
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-4m0-4h.01"/>
+                                        </svg>
+                                    </button>
+                                    <div id="voice-privacy-tooltip" role="tooltip"
+                                        class="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible group-[.is-open]:opacity-100 group-[.is-open]:visible transition-opacity duration-150 absolute bottom-full right-[-3.5rem] sm:right-0 mb-2 w-56 sm:w-60 max-w-[calc(100vw-3rem)] p-2.5 rounded-lg bg-[#0f172a] text-slate-100 text-[11px] leading-relaxed shadow-lg border border-slate-700 z-30">
+                                        Voice input uses speech recognition provided by your browser (in Chrome/Edge, audio may be sent to Google servers for processing). No audio is stored on BhashaLearn servers.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="submit" id="ask-btn" class="h-10 px-3.5 rounded-lg bg-[#c2410c] hover:bg-[#9a3412] text-white text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 shadow-xs">
                                 <span>Ask</span>
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                             </button>
                         </div>
+
+                        <div id="voice-status" role="status" aria-live="polite"
+                            class="{% if voice_supported | default(true) %}hidden {% endif %}text-[11px] px-2.5 py-1.5 rounded-md border {% if not (voice_supported | default(true)) %}bg-amber-50 border-amber-200 text-amber-900{% else %}bg-slate-50 border-slate-200 text-slate-700{% endif %}">
+                            {% if not (voice_supported | default(true)) %}{{ voice_unavailable_message or "Voice input and spoken output are not yet available in Sanskrit. Text chat remains fully available." }}{% endif %}
+                        </div>
+
                         <div class="flex items-center justify-between text-[10px] font-mono text-slate-500 px-1">
-                            <span>Output: {{ target_language }}</span>
+                            <span>Output: {{ target_language }}{% if (voice_supported | default(true)) and speech_locale %} ({{ speech_locale }}){% endif %}</span>
                             <span class="text-emerald-700 font-semibold">Grounded RAG Mode</span>
                         </div>
                     </form>
@@ -332,14 +381,462 @@
 
     <!-- INTERACTION & RAG CHAT CLIENT -->
     <script>
+        const VOICE_CONFIG = {
+            supportedLanguage: {{ voice_supported | default(true) | tojson }},
+            speechLocale: {{ (speech_locale if speech_locale is defined else 'en-IN') | tojson }},
+            targetLanguageName: {{ (target_language if target_language is defined else 'English') | tojson }},
+            unavailableMessage: {{ (voice_unavailable_message if voice_unavailable_message is defined else '') | tojson }}
+        };
+
         const chatForm = document.getElementById('chat-form');
         const queryInput = document.getElementById('query-input');
         const chatHistory = document.getElementById('chat-history');
+        const micBtn = document.getElementById('mic-btn');
+        const voiceStatus = document.getElementById('voice-status');
+        const privacyContainer = document.getElementById('voice-privacy-container');
+        const privacyInfoBtn = document.getElementById('voice-privacy-info');
+
+        const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+        const speechSynthesisApi = ('speechSynthesis' in window && typeof window.SpeechSynthesisUtterance !== 'undefined')
+            ? window.speechSynthesis
+            : null;
+
+        let activeRecognition = null;
+        let isRecording = false;
+        let activeListenBtn = null;
+        let speechToken = 0;
+        let loadingSeq = 0;
+
+        if (privacyInfoBtn && privacyContainer) {
+            const setPrivacyOpen = function(open) {
+                if (open) {
+                    privacyContainer.classList.add('is-open');
+                    privacyInfoBtn.setAttribute('aria-expanded', 'true');
+                } else {
+                    privacyContainer.classList.remove('is-open');
+                    privacyInfoBtn.setAttribute('aria-expanded', 'false');
+                }
+            };
+            privacyInfoBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                setPrivacyOpen(!privacyContainer.classList.contains('is-open'));
+            });
+            if (typeof document.addEventListener === 'function') {
+                document.addEventListener('click', function(e) {
+                    if (privacyContainer.classList.contains('is-open') && (!privacyContainer.contains || !privacyContainer.contains(e.target))) {
+                        setPrivacyOpen(false);
+                    }
+                });
+                document.addEventListener('keydown', function(e) {
+                    if (e.key === 'Escape') {
+                        setPrivacyOpen(false);
+                        if (typeof privacyInfoBtn.blur === 'function') privacyInfoBtn.blur();
+                    }
+                });
+            }
+        }
+
+        function setVoiceStatus(message, tone = 'info') {
+            if (!voiceStatus) return;
+            if (!message) {
+                voiceStatus.textContent = '';
+                voiceStatus.classList.add('hidden');
+                return;
+            }
+            voiceStatus.textContent = message;
+            voiceStatus.className = 'text-[11px] px-2.5 py-1.5 rounded-md border';
+            if (tone === 'error') {
+                voiceStatus.classList.add('bg-red-50', 'border-red-200', 'text-red-800');
+            } else if (tone === 'warning') {
+                voiceStatus.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
+            } else if (tone === 'recording') {
+                voiceStatus.classList.add('bg-blue-50', 'border-blue-200', 'text-blue-900');
+            } else {
+                voiceStatus.classList.add('bg-slate-50', 'border-slate-200', 'text-slate-700');
+            }
+        }
+
+        function setMicRecordingUI(recording) {
+            if (!micBtn) return;
+            micBtn.setAttribute('aria-pressed', recording ? 'true' : 'false');
+            if (recording) {
+                micBtn.classList.remove('border-slate-300', 'bg-slate-50', 'hover:bg-slate-100', 'text-slate-700');
+                micBtn.classList.add('border-red-500', 'bg-red-50', 'text-red-600', 'ring-2', 'ring-red-200', 'animate-pulse');
+                micBtn.title = 'Stop recording';
+            } else {
+                micBtn.classList.remove('border-red-500', 'bg-red-50', 'text-red-600', 'ring-2', 'ring-red-200', 'animate-pulse');
+                micBtn.classList.add('border-slate-300', 'bg-slate-50', 'hover:bg-slate-100', 'text-slate-700');
+                micBtn.title = VOICE_CONFIG.supportedLanguage
+                    ? `Ask by voice (${VOICE_CONFIG.speechLocale || 'en-IN'})`
+                    : (VOICE_CONFIG.unavailableMessage || 'Voice input is not yet available in Sanskrit.');
+            }
+        }
+
+        function setListenButtonState(btn, speaking) {
+            if (!btn) return;
+            const label = btn.querySelector('.listen-label');
+            btn.setAttribute('aria-pressed', speaking ? 'true' : 'false');
+            if (speaking) {
+                btn.classList.remove('border-slate-200', 'bg-slate-50', 'hover:bg-slate-100', 'text-slate-700');
+                btn.classList.add('border-amber-400', 'bg-amber-50', 'text-amber-900');
+                if (label) label.textContent = 'Stop';
+                btn.title = 'Stop reading';
+            } else {
+                btn.classList.remove('border-amber-400', 'bg-amber-50', 'text-amber-900');
+                btn.classList.add('border-slate-200', 'bg-slate-50', 'hover:bg-slate-100', 'text-slate-700');
+                if (label) label.textContent = 'Listen';
+                btn.title = `Listen in ${VOICE_CONFIG.targetLanguageName}`;
+            }
+        }
+
+        function stopSpeaking() {
+            speechToken += 1;
+            if (activeListenBtn) {
+                setListenButtonState(activeListenBtn, false);
+                activeListenBtn = null;
+            }
+            if (speechSynthesisApi) {
+                speechSynthesisApi.cancel();
+            }
+        }
+
+        function findMatchingVoice(locale) {
+            if (!speechSynthesisApi || !locale) return null;
+            const voices = speechSynthesisApi.getVoices();
+            if (!voices || voices.length === 0) return null;
+            const target = locale.replace(/_/g, '-').toLowerCase();
+            const langPrefix = target.split('-')[0];
+            return (
+                voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === target) ||
+                voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase().startsWith(langPrefix + '-')) ||
+                voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === langPrefix) ||
+                null
+            );
+        }
+
+        function splitSpeechChunks(text, maxLen = 200) {
+            const normalized = String(text || '').replace(/\r\n/g, '\n').trim();
+            if (!normalized) return [];
+            if (normalized.length <= maxLen) return [normalized];
+
+            const segments = normalized
+                .split(/\n+|(?<=[.!?।])\s+/)
+                .map(s => s.trim())
+                .filter(Boolean);
+
+            const chunks = [];
+            let current = '';
+            for (const seg of segments) {
+                if (seg.length > maxLen) {
+                    if (current) {
+                        chunks.push(current);
+                        current = '';
+                    }
+                    let rest = seg;
+                    while (rest.length > maxLen) {
+                        let cut = rest.lastIndexOf(', ', maxLen);
+                        if (cut < maxLen * 0.4) cut = rest.lastIndexOf(' ', maxLen);
+                        if (cut <= 0) cut = maxLen;
+                        chunks.push(rest.slice(0, cut + 1).trim());
+                        rest = rest.slice(cut + 1).trim();
+                    }
+                    if (rest) current = rest;
+                } else if (!current) {
+                    current = seg;
+                } else if (current.length + 1 + seg.length <= maxLen) {
+                    current += ' ' + seg;
+                } else {
+                    chunks.push(current);
+                    current = seg;
+                }
+            }
+            if (current) chunks.push(current);
+            return chunks.length > 0 ? chunks : [normalized];
+        }
+
+        function configureListenButton(btn, plainText) {
+            if (!btn) return;
+            btn.dataset.speechText = plainText || '';
+            if (!VOICE_CONFIG.supportedLanguage) {
+                btn.disabled = true;
+                btn.setAttribute('aria-disabled', 'true');
+                btn.title = VOICE_CONFIG.unavailableMessage || 'Voice output is not yet available in Sanskrit.';
+                return;
+            }
+            if (!speechSynthesisApi) {
+                btn.disabled = true;
+                btn.setAttribute('aria-disabled', 'true');
+                btn.title = 'Voice output is not supported in this browser.';
+                return;
+            }
+            if (!plainText || !plainText.trim()) {
+                btn.disabled = true;
+                btn.setAttribute('aria-disabled', 'true');
+                btn.title = 'No spoken text available for this message.';
+                return;
+            }
+            btn.disabled = false;
+            btn.removeAttribute('aria-disabled');
+            setListenButtonState(btn, false);
+        }
+
+        function speakMessage(btn) {
+            if (!btn || btn.disabled) return;
+            if (!VOICE_CONFIG.supportedLanguage || !speechSynthesisApi) return;
+
+            if (activeListenBtn === btn) {
+                stopSpeaking();
+                return;
+            }
+
+            const text = (btn.dataset.speechText || '').trim();
+            if (!text) return;
+
+            const chunks = splitSpeechChunks(text);
+            if (chunks.length === 0) return;
+
+            stopSpeaking();
+            const myToken = ++speechToken;
+            activeListenBtn = btn;
+            setListenButtonState(btn, true);
+
+            const matchedVoice = VOICE_CONFIG.speechLocale
+                ? findMatchingVoice(VOICE_CONFIG.speechLocale)
+                : null;
+
+            let idx = 0;
+            function speakNextChunk() {
+                if (myToken !== speechToken) return;
+                if (idx >= chunks.length) {
+                    setListenButtonState(btn, false);
+                    if (activeListenBtn === btn) activeListenBtn = null;
+                    return;
+                }
+
+                const utterance = new window.SpeechSynthesisUtterance(chunks[idx]);
+                idx += 1;
+                if (VOICE_CONFIG.speechLocale) {
+                    utterance.lang = VOICE_CONFIG.speechLocale;
+                    if (matchedVoice) {
+                        utterance.voice = matchedVoice;
+                    }
+                }
+
+                utterance.onend = function() {
+                    if (myToken !== speechToken) return;
+                    speakNextChunk();
+                };
+
+                utterance.onerror = function(event) {
+                    if (myToken !== speechToken) return;
+                    setListenButtonState(btn, false);
+                    if (activeListenBtn === btn) activeListenBtn = null;
+                    if (event && event.error !== 'canceled' && event.error !== 'interrupted') {
+                        setVoiceStatus('Unable to read the answer aloud on this device/browser.', 'warning');
+                    }
+                };
+
+                speechSynthesisApi.speak(utterance);
+            }
+
+            speakNextChunk();
+        }
+
+        chatHistory.addEventListener('click', function(e) {
+            const btn = e.target.closest('.listen-btn');
+            if (btn) {
+                speakMessage(btn);
+            }
+        });
+
+        (function initVoiceControls() {
+            if (speechSynthesisApi && speechSynthesisApi.onvoiceschanged !== undefined) {
+                speechSynthesisApi.onvoiceschanged = function() {
+                    speechSynthesisApi.getVoices();
+                };
+            }
+
+            const initialListenBtn = chatHistory.querySelector('.listen-btn');
+            if (initialListenBtn) {
+                configureListenButton(initialListenBtn, initialListenBtn.dataset.speechText || '');
+            }
+
+            if (!VOICE_CONFIG.supportedLanguage) {
+                if (micBtn) {
+                    micBtn.disabled = true;
+                    micBtn.setAttribute('aria-disabled', 'true');
+                }
+                setVoiceStatus(
+                    VOICE_CONFIG.unavailableMessage || 'Voice input and spoken output are not yet available in Sanskrit. Text chat remains fully available.',
+                    'warning'
+                );
+                return;
+            }
+
+            if (!SpeechRecognitionCtor) {
+                if (micBtn) {
+                    micBtn.disabled = true;
+                    micBtn.setAttribute('aria-disabled', 'true');
+                    micBtn.title = 'Speech input is not supported in this browser.';
+                }
+                setVoiceStatus(
+                    'Voice input is not supported in this browser (try Chrome or Edge). Text chat remains fully available.',
+                    'warning'
+                );
+            }
+        })();
+
+        function submitChatForm() {
+            if (typeof chatForm.requestSubmit === 'function') {
+                chatForm.requestSubmit();
+            } else {
+                chatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            }
+        }
+
+        function stopActiveRecording(shouldSuppressAutoSubmit) {
+            const rec = activeRecognition;
+            if (!rec) return;
+            const abortSession = Boolean(shouldSuppressAutoSubmit);
+            rec._suppressAutoSubmit = abortSession;
+            if (abortSession) {
+                activeRecognition = null;
+                isRecording = false;
+                setMicRecordingUI(false);
+            }
+            try {
+                if (abortSession) {
+                    rec.abort();
+                } else {
+                    rec.stop();
+                }
+            } catch (_err) {
+                if (activeRecognition === rec) {
+                    activeRecognition = null;
+                }
+                isRecording = false;
+                setMicRecordingUI(false);
+            }
+        }
+
+        if (micBtn) {
+            micBtn.addEventListener('click', function() {
+                if (!VOICE_CONFIG.supportedLanguage || !SpeechRecognitionCtor || micBtn.disabled) {
+                    return;
+                }
+
+                if (activeRecognition) {
+                    stopActiveRecording(!isRecording);
+                    return;
+                }
+
+                stopSpeaking();
+
+                const recognition = new SpeechRecognitionCtor();
+                activeRecognition = recognition;
+                recognition._suppressAutoSubmit = false;
+                recognition.lang = VOICE_CONFIG.speechLocale || 'en-IN';
+                recognition.interimResults = true;
+                recognition.continuous = false;
+                recognition.maxAlternatives = 1;
+
+                let finalTranscript = '';
+                let latestTranscript = '';
+                let recognitionError = null;
+                let hasSubmittedForSession = false;
+
+                recognition.onstart = function() {
+                    if (activeRecognition !== recognition || recognition._suppressAutoSubmit) return;
+                    isRecording = true;
+                    setMicRecordingUI(true);
+                    setVoiceStatus(`Listening (${recognition.lang})... Speak your question.`, 'recording');
+                };
+
+                recognition.onresult = function(event) {
+                    if (activeRecognition !== recognition || recognition._suppressAutoSubmit) return;
+                    const finalParts = [];
+                    const interimParts = [];
+                    for (let i = 0; i < event.results.length; i++) {
+                        const result = event.results[i];
+                        const transcript = result[0] ? result[0].transcript : '';
+                        if (result.isFinal) {
+                            finalParts.push(transcript);
+                        } else {
+                            interimParts.push(transcript);
+                        }
+                    }
+                    finalTranscript = finalParts.join(' ').trim();
+                    const interimText = interimParts.join(' ').trim();
+                    latestTranscript = [finalTranscript, interimText].filter(Boolean).join(' ').trim();
+                    queryInput.value = latestTranscript;
+                };
+
+                recognition.onerror = function(event) {
+                    if (activeRecognition !== recognition || recognition._suppressAutoSubmit) return;
+                    recognitionError = event ? event.error : 'unknown';
+                    if (recognitionError === 'not-allowed' || recognitionError === 'service-not-allowed') {
+                        setVoiceStatus(
+                            'Microphone access was denied. Click the site settings/lock icon in your browser address bar to allow microphone access, then try again. Text chat remains available.',
+                            'error'
+                        );
+                    } else if (recognitionError === 'audio-capture') {
+                        setVoiceStatus('No microphone was detected. Check your audio input device or use text chat.', 'error');
+                    } else if (recognitionError === 'no-speech') {
+                        setVoiceStatus('No speech was detected. Click the microphone to try again or type your question.', 'warning');
+                    } else if (recognitionError === 'network') {
+                        setVoiceStatus('Browser speech recognition encountered a network error. Please try again or use text chat.', 'error');
+                    } else if (recognitionError !== 'aborted') {
+                        setVoiceStatus(`Voice recognition error (${recognitionError}). You can still type your question.`, 'error');
+                    }
+                };
+
+                recognition.onend = function() {
+                    if (activeRecognition === recognition) {
+                        activeRecognition = null;
+                        isRecording = false;
+                        setMicRecordingUI(false);
+                    }
+
+                    if (recognition._suppressAutoSubmit) {
+                        return;
+                    }
+
+                    const textToSubmit = (latestTranscript || finalTranscript || '').trim();
+                    if (!recognitionError && textToSubmit && !hasSubmittedForSession) {
+                        hasSubmittedForSession = true;
+                        queryInput.value = textToSubmit;
+                        setVoiceStatus('', 'info');
+                        submitChatForm();
+                    } else if (!recognitionError && !textToSubmit) {
+                        setVoiceStatus('No speech was detected. Click the microphone to try again or type your question.', 'warning');
+                    }
+                };
+
+                try {
+                    recognition.start();
+                } catch (_err) {
+                    if (activeRecognition === recognition) {
+                        activeRecognition = null;
+                        isRecording = false;
+                        setMicRecordingUI(false);
+                        setVoiceStatus('Could not start speech recognition. Please try again or use text chat.', 'error');
+                    }
+                }
+            });
+        }
+
+        window.addEventListener('beforeunload', stopSpeaking);
 
         chatForm.addEventListener('submit', async function(e) {
             e.preventDefault();
             const query = queryInput.value.trim();
             if (!query) return;
+
+            stopSpeaking();
+            stopActiveRecording(true);
+            if (VOICE_CONFIG.supportedLanguage && SpeechRecognitionCtor) {
+                setVoiceStatus('', 'info');
+            }
 
             // Append User Question in Vibrant Cobalt
             const userMsg = document.createElement('div');
@@ -355,7 +852,8 @@
             chatHistory.scrollTop = chatHistory.scrollHeight;
 
             // Append Loading Indicator
-            const loadingId = 'ai-loading-' + Date.now();
+            loadingSeq += 1;
+            const loadingId = 'ai-loading-' + Date.now() + '-' + loadingSeq;
             const loadingMsg = document.createElement('div');
             loadingMsg.className = 'flex items-start space-x-2.5';
             loadingMsg.id = loadingId;
@@ -380,27 +878,58 @@
                     body: formData
                 });
 
-                const responseHtml = await response.text();
+                let payload = null;
+                const contentType = response.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    payload = await response.json();
+                } else {
+                    const fallbackText = await response.text();
+                    payload = { html: fallbackText, plain_text: fallbackText, error: fallbackText };
+                }
+
                 const targetLoading = document.getElementById(loadingId);
 
                 if (targetLoading) {
-                    targetLoading.innerHTML = `
-                        <div class="w-7 h-7 rounded-lg bg-[#0f172a] text-amber-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                            AI
-                        </div>
-                        <div class="flex-1 bg-white border border-slate-200 rounded-lg p-3.5 text-xs leading-relaxed text-slate-800 space-y-2 shadow-2xs">
-                            <div class="flex items-center justify-between text-[10px] font-mono border-b border-slate-100 pb-1.5 mb-1.5">
-                                <span class="text-emerald-700 font-semibold inline-flex items-center gap-1">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                    Grounded Response
-                                </span>
-                                <span class="text-slate-500">Output: {{ target_language }}</span>
+                    if (!response.ok) {
+                        const errMsg = (payload && (payload.error || payload.plain_text)) || 'Unable to retrieve answer. Please try again.';
+                        targetLoading.innerHTML = `
+                            <div class="w-7 h-7 rounded-lg bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                !
                             </div>
-                            <div class="prose-chat">
-                                ${responseHtml}
+                            <div class="flex-1 bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-xs">
+                                ${escapeHtml(errMsg)}
                             </div>
-                        </div>
-                    `;
+                        `;
+                    } else {
+                        const responseHtml = (payload && payload.html) || '';
+                        const plainText = (payload && payload.plain_text) || '';
+                        targetLoading.innerHTML = `
+                            <div class="w-7 h-7 rounded-lg bg-[#0f172a] text-amber-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                                AI
+                            </div>
+                            <div class="flex-1 bg-white border border-slate-200 rounded-lg p-3.5 text-xs leading-relaxed text-slate-800 space-y-2 shadow-2xs">
+                                <div class="flex items-center justify-between text-[10px] font-mono border-b border-slate-100 pb-1.5 mb-1.5 gap-2">
+                                    <span class="text-emerald-700 font-semibold inline-flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                        Grounded Response
+                                    </span>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-slate-500">Output: {{ target_language }}</span>
+                                        <button type="button"
+                                            class="listen-btn inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[10px] font-mono font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-slate-50">
+                                            <svg class="w-3 h-3 listen-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z"/></svg>
+                                            <span class="listen-label">Listen</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="prose-chat">
+                                    ${responseHtml}
+                                </div>
+                            </div>
+                        `;
+                        const listenBtn = targetLoading.querySelector('.listen-btn');
+                        configureListenButton(listenBtn, plainText);
+                    }
                 }
             } catch (err) {
                 const targetLoading = document.getElementById(loadingId);
