@@ -9,6 +9,8 @@ langchain-community
 langchain-chroma
 langchain-huggingface
 langchain-google-genai
+langchain-mistralai
+langchain-groq
 langchain-text-splitters
 pypdf
 python-docx
