@@ -170,6 +170,17 @@
         </div>
 
         <div class="flex items-center space-x-3">
+            {% if has_notes or summary %}
+            <a id="header-download-btn"
+               href="/export/notes.md"
+               download
+               class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-amber-500/50 hover:border-amber-400 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold transition-colors shadow-xs">
+                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
+                </svg>
+                <span>Download Notes (.md)</span>
+            </a>
+            {% endif %}
             <a href="/" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-700 hover:border-slate-500 bg-slate-800 text-white text-xs font-medium transition-colors">
                 <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                 <span>Upload New Material</span>
@@ -199,8 +210,9 @@
                 </div>
             </div>
 
-            <!-- EXPORT: Download Notes as Markdown (Shifted to Top) -->
-            <div id="export-bar" class="hidden">
+            <!-- EXPORT: Download Notes as Markdown (Top of Study Guide) -->
+            {% if has_notes or summary %}
+            <div id="export-bar" class="w-full">
                 <div class="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-5 py-3.5 shadow-sm">
                     <div class="flex items-center gap-2 text-xs text-slate-500 font-mono">
                         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -210,7 +222,6 @@
                        href="/export/notes.md"
                        download
                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-semibold transition-colors shadow-xs border border-slate-700">
-                        <!-- Download icon -->
                         <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
                         </svg>
@@ -218,6 +229,7 @@
                     </a>
                 </div>
             </div>
+            {% endif %}
 
             <!-- ACADEMIC BROADSHEET CONTAINER -->
             <article class="bg-white border border-slate-300 rounded-xl p-6 lg:p-10 shadow-sm">
