@@ -199,6 +199,26 @@
                 </div>
             </div>
 
+            <!-- EXPORT: Download Notes as Markdown (Shifted to Top) -->
+            <div id="export-bar" class="hidden">
+                <div class="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-5 py-3.5 shadow-sm">
+                    <div class="flex items-center gap-2 text-xs text-slate-500 font-mono">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <span>Study notes ready for download</span>
+                    </div>
+                    <a id="download-btn"
+                       href="/export/notes.md"
+                       download
+                       class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-semibold transition-colors shadow-xs border border-slate-700">
+                        <!-- Download icon -->
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
+                        </svg>
+                        Download Notes (.md)
+                    </a>
+                </div>
+            </div>
+
             <!-- ACADEMIC BROADSHEET CONTAINER -->
             <article class="bg-white border border-slate-300 rounded-xl p-6 lg:p-10 shadow-sm">
                 <!-- Academic Header Banner -->
@@ -227,27 +247,6 @@
                     </div>
                 {% endif %}
             </article>
-
-            <!-- EXPORT: Download Notes as Markdown -->
-            <div id="export-bar" class="hidden">
-                <div class="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-5 py-3.5 shadow-sm">
-                    <div class="flex items-center gap-2 text-xs text-slate-500 font-mono">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                        <span>Study notes ready for download</span>
-                    </div>
-                    <a id="download-btn"
-                       href="/export/notes.md"
-                       download
-                       class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-semibold transition-colors shadow-xs border border-slate-700">
-                        <!-- Download icon -->
-                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
-                        </svg>
-                        Download Notes (.md)
-                    </a>
-                </div>
-            </div>
-
         </main>
 
         <!-- RIGHT COLUMN: GROUNDED RAG CHAT CONSOLE (STICKY DOCK) -->
